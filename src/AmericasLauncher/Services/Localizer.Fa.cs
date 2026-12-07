@@ -328,6 +328,9 @@ Failed to delete {0}: {1} ||| حذف {0} ناموفق بود: {1}
 No GitHub URL is set for this runner yet. ||| هنوز نشانی GitHub برای این اجراکننده تعیین نشده است.
 Could not open browser: {0} ||| بازکردن مرورگر ممکن نشد: {0}
 Before you launch ||| پیش از اجرا
+No file chooser found. Install zenity or kdialog, or type the path in the box and press Enter. ||| هیچ انتخاب‌کنندهٔ فایلی پیدا نشد. zenity یا kdialog را نصب کنید، یا مسیر را در کادر بنویسید و Enter بزنید.
+The game folder does not exist: {0} ||| پوشهٔ بازی وجود ندارد: {0}
+The game exe does not exist: {0} ||| فایل اجرایی بازی وجود ندارد: {0}
 Before the game starts: ||| پیش از شروع بازی:
 • The Pipeline option no longer exists. The game already collects its cache while you play. By the second or third time you play, the pipelines are built. ||| • گزینهٔ Pipeline دیگر وجود ندارد. بازی هنگام بازی‌کردن کش خود را جمع‌آوری می‌کند و تا بار دوم یا سوم پایپ‌لاین‌ها ساخته می‌شوند.
 • The Xbox Series S / X option does not work with some runners. If you get a black screen or a crash, try the other Xbox Series version. ||| • گزینهٔ Xbox Series S / X با بعضی اجراکننده‌ها کار نمی‌کند. اگر صفحه سیاه شد یا بازی بسته شد، نسخهٔ دیگر Xbox Series را امتحان کنید.

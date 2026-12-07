@@ -341,6 +341,9 @@ Failed to delete {0}: {1} ||| Não foi possível excluir {0}: {1}
 No GitHub URL is set for this runner yet. ||| Ainda não há URL do GitHub definida para este runner.
 Could not open browser: {0} ||| Não foi possível abrir o navegador: {0}
 Before you launch ||| Antes de iniciar
+No file chooser found. Install zenity or kdialog, or type the path in the box and press Enter. ||| Nenhum seletor de arquivos encontrado. Instale o zenity ou o kdialog, ou digite o caminho na caixa e pressione Enter.
+The game folder does not exist: {0} ||| A pasta do jogo não existe: {0}
+The game exe does not exist: {0} ||| O executável do jogo não existe: {0}
 Before the game starts: ||| Antes de o jogo começar:
 • The Pipeline option no longer exists. The game already collects its cache while you play. By the second or third time you play, the pipelines are built. ||| • A opção Pipeline não existe mais. O jogo já cria o cache enquanto você joga. Na segunda ou terceira vez que jogar, os pipelines já estarão prontos.
 • The Xbox Series S / X option does not work with some runners. If you get a black screen or a crash, try the other Xbox Series version. ||| • A opção Xbox Series S / X não funciona com alguns runners. Se aparecer uma tela preta ou o jogo travar, tente a outra versão do Xbox Series.

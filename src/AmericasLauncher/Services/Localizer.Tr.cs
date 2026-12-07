@@ -333,6 +333,9 @@ Failed to delete {0}: {1} ||| {0} silinemedi: {1}
 No GitHub URL is set for this runner yet. ||| Bu runner için henüz bir GitHub adresi ayarlanmadı.
 Could not open browser: {0} ||| Tarayıcı açılamadı: {0}
 Before you launch ||| Başlatmadan önce
+No file chooser found. Install zenity or kdialog, or type the path in the box and press Enter. ||| Dosya seçici bulunamadı. zenity veya kdialog kurun ya da yolu kutuya yazıp Enter'a basın.
+The game folder does not exist: {0} ||| Oyun klasörü yok: {0}
+The game exe does not exist: {0} ||| Oyun exe dosyası yok: {0}
 Before the game starts: ||| Oyun başlamadan önce:
 • The Pipeline option no longer exists. The game already collects its cache while you play. By the second or third time you play, the pipelines are built. ||| • Pipeline seçeneği artık yok. Oyun önbelleğini oynarken zaten toplar. İkinci veya üçüncü oynayışta pipeline'lar oluşturulmuş olur.
 • The Xbox Series S / X option does not work with some runners. If you get a black screen or a crash, try the other Xbox Series version. ||| • Xbox Series S / X seçeneği bazı runner'larla çalışmaz. Siyah ekran veya çökme alırsanız diğer Xbox Series sürümünü deneyin.

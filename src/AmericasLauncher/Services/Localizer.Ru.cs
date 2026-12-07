@@ -343,6 +343,9 @@ Failed to delete {0}: {1} ||| Не удалось удалить {0}: {1}
 No GitHub URL is set for this runner yet. ||| Для этого раннера ещё не задан URL GitHub.
 Could not open browser: {0} ||| Не удалось открыть браузер: {0}
 Before you launch ||| Перед запуском
+No file chooser found. Install zenity or kdialog, or type the path in the box and press Enter. ||| Не найден диалог выбора файлов. Установите zenity или kdialog либо введите путь в поле и нажмите Enter.
+The game folder does not exist: {0} ||| Папка игры не существует: {0}
+The game exe does not exist: {0} ||| Исполняемый файл игры не существует: {0}
 Before the game starts: ||| Перед запуском игры:
 • The Pipeline option no longer exists. The game already collects its cache while you play. By the second or third time you play, the pipelines are built. ||| • Параметра «Pipeline» больше нет. Игра сама собирает кэш во время игры. К второму-третьему запуску конвейеры будут построены.
 • The Xbox Series S / X option does not work with some runners. If you get a black screen or a crash, try the other Xbox Series version. ||| • Параметр Xbox Series S / X не работает с некоторыми раннерами. Если появляется чёрный экран или происходит сбой, попробуйте другую версию Xbox Series.

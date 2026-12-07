@@ -327,6 +327,9 @@ Failed to delete {0}: {1} ||| 删除 {0} 失败：{1}
 No GitHub URL is set for this runner yet. ||| 此运行器尚未设置 GitHub 网址。
 Could not open browser: {0} ||| 无法打开浏览器：{0}
 Before you launch ||| 启动之前
+No file chooser found. Install zenity or kdialog, or type the path in the box and press Enter. ||| 未找到文件选择器。请安装 zenity 或 kdialog，或在输入框中输入路径并按回车。
+The game folder does not exist: {0} ||| 游戏文件夹不存在：{0}
+The game exe does not exist: {0} ||| 游戏可执行文件不存在：{0}
 Before the game starts: ||| 游戏开始前：
 • The Pipeline option no longer exists. The game already collects its cache while you play. By the second or third time you play, the pipelines are built. ||| • 管线选项已不存在。游戏会在游玩时自行收集缓存。到第二次或第三次游玩时，管线就已构建完成。
 • The Xbox Series S / X option does not work with some runners. If you get a black screen or a crash, try the other Xbox Series version. ||| • Xbox Series S / X 选项在某些运行器上无效。如果出现黑屏或崩溃，请尝试另一个 Xbox Series 版本。

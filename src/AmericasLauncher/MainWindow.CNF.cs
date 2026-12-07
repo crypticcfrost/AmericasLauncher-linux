@@ -806,7 +806,8 @@ public partial class MainWindow
             return;
         }
         // A package unpacked before this launcher wrote game_dir (or by hand) has none: it is the Game Folder.
-        if (CnfIniGameDir(CnfFolderPath) == "" && !string.IsNullOrWhiteSpace(_config.GameFolder) && Directory.Exists(_config.GameFolder))
+        // No game_dir line at all counts too (CnfIniGameDir is null then), so game-dir.txt is written as well.
+        if (string.IsNullOrEmpty(CnfIniGameDir(CnfFolderPath)) && !string.IsNullOrWhiteSpace(_config.GameFolder) && Directory.Exists(_config.GameFolder))
         {
             CnfWriteGameDir(CnfFolderPath, _config.GameFolder);
             CnfLog($"options.ini had no game folder: set to {Proton.WinPath(_config.GameFolder)}");

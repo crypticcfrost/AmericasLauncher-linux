@@ -11,6 +11,7 @@ public sealed class AppConfig
     public string ReVIctoryTag { get; set; } = "";
     public string CnfTag { get; set; } = "";
     public string CnfCommunityTag { get; set; } = "";
+    public LarpCityHdr? CommunityHdr { get; set; }
     public string CnfAmdTag { get; set; } = "";
     /// <summary>Linux: the installed Community CNF-Larp is its Linux build (Play runs its linux/run.sh).</summary>
     public bool CnfCommunityLinux { get; set; }
@@ -18,6 +19,10 @@ public sealed class AppConfig
     public string CnfFixTag { get; set; } = "";
     /// <summary>The CNF-Larp folder the user chose or moved it to; empty = %LOCALAPPDATA%\CNF-Larp.</summary>
     public string CnfFolder { get; set; } = "";
+    /// <summary>The Larpcity (Community CNF-Larp) folder the user chose or moved it to; empty = %LOCALAPPDATA%\CNF-Larp-Community.</summary>
+    public string CnfCommunityFolder { get; set; } = "";
+    /// <summary>The Larp-AMD folder the user chose or moved it to; empty = %LOCALAPPDATA%\CNF-Larp-AMD.</summary>
+    public string CnfAmdFolder { get; set; } = "";
     public string ReVIctoryFolder { get; set; } = "";
 
     /// <summary>Darner page: the release tag of the darner.exe that was downloaded.</summary>
@@ -41,6 +46,11 @@ public sealed class AppConfig
     /// <summary>Apply each runner's recommended settings when it starts (your own Launch Options win over them).</summary>
     public bool UseRecommended { get; set; } = true;
     public bool AutoUpdate { get; set; } = false;
+
+    /// <summary>Show "Playing Americas Launcher" as Discord Rich Presence while the launcher is running.</summary>
+    public bool DiscordRpcEnabled { get; set; } = true;
+    /// <summary>Shows the "Before you launch" tips before the game starts. Turned off from the dialog or in Settings.</summary>
+    public bool ShowPreLaunchTips { get; set; } = true;
 
     /// <summary>Launcher language code, including "fa" for Persian.</summary>
     public string Language { get; set; } = "en";
@@ -78,4 +88,5 @@ public sealed class AppConfig
 
     /// <summary>World Smith Trainer VI: runner key ("Darner" or "VIctory") -> installed release tag.</summary>
     public Dictionary<string, string> WorldSmithInstalled { get; set; } = new();
+    public Dictionary<string, string> MfgUnlockerInstalled { get; set; } = new();
 }

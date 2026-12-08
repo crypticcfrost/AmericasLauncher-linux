@@ -206,6 +206,59 @@
         </Setter>
     </ControlTheme>
 
+    <!-- One segment of SettingsSegmentedPicker -->
+    <ControlTheme x:Key="SettingsTabItem" TargetType="TabItem">
+        <Setter Property="Foreground" Value="{DynamicResource Text.Secondary}"/>
+        <Setter Property="Padding" Value="12,6"/>
+        <Setter Property="Margin" Value="2"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border Name="Segment" Background="Transparent" CornerRadius="6" BorderBrush="Transparent"
+                        BorderThickness="1" Padding="{TemplateBinding Padding}">
+                    <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Header}"
+                                      ContentTemplate="{TemplateBinding HeaderTemplate}"
+                                      Foreground="{TemplateBinding Foreground}" FontWeight="{TemplateBinding FontWeight}"/>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover /template/ Border#Segment">
+            <Setter Property="Background" Value="{DynamicResource Surface.Hover}"/>
+        </Style>
+        <Style Selector="^:selected">
+            <Setter Property="Foreground" Value="{DynamicResource Accent.Light}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+        </Style>
+        <Style Selector="^:selected /template/ Border#Segment">
+            <Setter Property="Background" Value="{DynamicResource Accent.BlueSoft}"/>
+        </Style>
+        <Style Selector="^:focus-visible /template/ Border#Segment">
+            <Setter Property="BorderBrush" Value="{DynamicResource Focus.Brush}"/>
+        </Style>
+    </ControlTheme>
+
+    <!-- Tabs as a row of segments in a rounded strip, the page below -->
+    <ControlTheme x:Key="SettingsSegmentedPicker" TargetType="TabControl">
+        <Setter Property="ItemContainerTheme" Value="{StaticResource SettingsTabItem}"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <StackPanel>
+                    <Border Background="{DynamicResource Surface.Inset}" BorderBrush="{DynamicResource Border.Subtle}"
+                            BorderThickness="1" CornerRadius="8" Padding="2" HorizontalAlignment="Left">
+                        <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}"/>
+                    </Border>
+                    <ContentPresenter Name="PART_SelectedContentHost" Content="{TemplateBinding SelectedContent}"
+                                      ContentTemplate="{TemplateBinding SelectedContentTemplate}" Margin="0,6,0,0"/>
+                </StackPanel>
+            </ControlTemplate>
+        </Setter>
+        <Setter Property="ItemsPanel">
+            <ItemsPanelTemplate>
+                <WrapPanel/>
+            </ItemsPanelTemplate>
+        </Setter>
+    </ControlTheme>
+
     <!-- Every CheckBox is a sliding switch: blue when on, gray when off -->
     <ControlTheme x:Key="{x:Type CheckBox}" TargetType="CheckBox">
         <Setter Property="Foreground" Value="{DynamicResource Text.Primary}"/>

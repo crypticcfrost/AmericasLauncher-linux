@@ -15,6 +15,8 @@ internal static class Program
 
     public static AppBuilder BuildAvaloniaApp() =>
         AppBuilder.Configure<App>().UsePlatformDetect().LogToTrace()
+            // Drop-downs and menus are drawn inside the window: native popup windows misplace, overlap and stay open on XWayland.
+            .With(new X11PlatformOptions { OverlayPopups = true })
             // Segoe UI like the Windows build; else Selawik, its open metric-compatible stand-in.
             .With(new FontManagerOptions { DefaultFamilyName = UiFont });
 

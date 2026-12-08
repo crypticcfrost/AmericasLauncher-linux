@@ -329,6 +329,9 @@ Failed to delete {0}: {1} ||| 删除 {0} 失败：{1}
 No GitHub URL is set for this runner yet. ||| 此运行器尚未设置 GitHub 网址。
 Could not open browser: {0} ||| 无法打开浏览器：{0}
 Before you launch ||| 启动之前
+No file chooser found. Install zenity or kdialog, or type the path in the box and press Enter. ||| 未找到文件选择器。请安装 zenity 或 kdialog，或在输入框中输入路径并按回车。
+The game folder does not exist: {0} ||| 游戏文件夹不存在：{0}
+The game exe does not exist: {0} ||| 游戏可执行文件不存在：{0}
 Local folder... ||| 本地文件夹…
 Use a local source folder instead of a GitHub URL: nothing is downloaded, updated or checked. ||| 使用本地源文件夹代替 GitHub 网址：不会下载、更新或检查任何内容。
 Show Pre-launch Tips: ON ||| 显示启动前提示：开启

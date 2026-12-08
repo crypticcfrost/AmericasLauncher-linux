@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
+using AmericasLauncher.Services;
+
 namespace AmericasLauncher;
 
 // Linux-only MainWindow parts: the window chrome WPF's WindowChrome gives, and WPF event semantics.
@@ -51,7 +53,8 @@ public partial class MainWindow
 
         if (text.Length > 0 && !(isFolder ? Directory.Exists(text) : File.Exists(text)))
         {
-            Log((isFolder ? "Game folder not found: " : "Game exe not found: ") + text);
+            LocBox.Show(string.Format(Localizer.T(isFolder ? "The game folder does not exist: {0}" : "The game exe does not exist: {0}"), text),
+                "Settings", MessageBoxButton.OK, MessageBoxImage.Warning);
             box.Text = current;
             return;
         }

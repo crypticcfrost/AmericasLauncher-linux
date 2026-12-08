@@ -345,6 +345,9 @@ Failed to delete {0}: {1} ||| Nie udało się usunąć {0}: {1}
 No GitHub URL is set for this runner yet. ||| Dla tego runnera nie ustawiono jeszcze adresu URL GitHub.
 Could not open browser: {0} ||| Nie udało się otworzyć przeglądarki: {0}
 Before you launch ||| Przed uruchomieniem
+No file chooser found. Install zenity or kdialog, or type the path in the box and press Enter. ||| Nie znaleziono okna wyboru plików. Zainstaluj zenity lub kdialog albo wpisz ścieżkę w polu i naciśnij Enter.
+The game folder does not exist: {0} ||| Folder gry nie istnieje: {0}
+The game exe does not exist: {0} ||| Plik exe gry nie istnieje: {0}
 Local folder... ||| Folder lokalny...
 Use a local source folder instead of a GitHub URL: nothing is downloaded, updated or checked. ||| Użyj lokalnego folderu źródłowego zamiast adresu GitHub: nic nie jest pobierane, aktualizowane ani sprawdzane.
 Show Pre-launch Tips: ON ||| Pokazuj wskazówki przed uruchomieniem: WŁ

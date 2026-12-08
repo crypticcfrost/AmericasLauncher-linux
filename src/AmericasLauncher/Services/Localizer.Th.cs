@@ -333,6 +333,9 @@ Failed to delete {0}: {1} ||| ลบ {0} ไม่สำเร็จ: {1}
 No GitHub URL is set for this runner yet. ||| ยังไม่ได้กำหนด URL GitHub สำหรับ Runner นี้
 Could not open browser: {0} ||| เปิดเบราว์เซอร์ไม่ได้: {0}
 Before you launch ||| ก่อนเปิดเกม
+No file chooser found. Install zenity or kdialog, or type the path in the box and press Enter. ||| ไม่พบตัวเลือกไฟล์ ติดตั้ง zenity หรือ kdialog หรือพิมพ์พาธในช่องแล้วกด Enter
+The game folder does not exist: {0} ||| ไม่มีโฟลเดอร์เกมนี้: {0}
+The game exe does not exist: {0} ||| ไม่มีไฟล์ exe ของเกมนี้: {0}
 Local folder... ||| โฟลเดอร์ในเครื่อง...
 Use a local source folder instead of a GitHub URL: nothing is downloaded, updated or checked. ||| ใช้โฟลเดอร์ต้นทางในเครื่องแทน URL ของ GitHub: จะไม่มีการดาวน์โหลด อัปเดต หรือตรวจสอบใด ๆ
 Show Pre-launch Tips: ON ||| แสดงคำแนะนำก่อนเริ่มเกม: เปิด

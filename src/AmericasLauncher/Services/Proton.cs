@@ -37,13 +37,14 @@ public static class Proton
     private static string System32 => Path.Combine(Paths.Prefix, "drive_c", "windows", "system32");
     private static bool Ready => UmuRun != null && Directory.Exists(System32) && (HasDxc || _dxcFailed) && (HasD3dCompiler || _d3dCompilerFailed);
 
-    /// <summary>Gets what Wrap needs: umu-run, the prefix and DXC in it. Returns false if umu-run is missing.</summary>
-    public static async Task<bool> EnsureAsync(Action<string> log, CancellationToken ct = default)
+    /// <summary>Gets what Wrap needs: umu-run, the prefix and DXC in it. Throws when umu-run or the prefix is missing.</summary>
+    public static async Task EnsureAsync(Action<string> log, CancellationToken ct = default)
     {
-        if (!OperatingSystem.IsLinux()) return true;
+        if (!OperatingSystem.IsLinux()) return;
         await EnsureDxcAsync(log, ct);
         await EnsureD3dCompilerAsync(log, ct);
-        if (!await EnsureUmuAsync(log, ct)) return false;
+        if (!await EnsureUmuAsync(log, ct))
+            throw new InvalidOperationException("umu-run was not found and could not be downloaded. Install umu-launcher (and python3) with your package manager.");
         if (!Directory.Exists(System32))
         {
             log("[..] Setting up the Proton prefix (first start only; it also downloads GE-Proton if it is missing, about 600 MB)...");
@@ -52,11 +53,12 @@ public static class Proton
             SetEnv(psi);
             using var p = Process.Start(psi)!;
             await p.WaitForExitAsync(ct);
-            log(Directory.Exists(System32) ? "[ok] Proton prefix ready." : $"[!!] The Proton prefix was not created (exit code {p.ExitCode}).");
+            if (!Directory.Exists(System32))
+                throw new InvalidOperationException($"the Proton prefix was not created in {Paths.Prefix} (umu-run exit code {p.ExitCode}). Check the free disk space and the network, then try again.");
+            log("[ok] Proton prefix ready.");
         }
         InstallDxc();
         InstallD3dCompiler();
-        return true;
     }
 
     /// <summary>Copies DXC into the prefix's system32: the runners load it by name from there.</summary>
@@ -210,11 +212,11 @@ public static class Proton
     public static ProcessStartInfo Wrap(ProcessStartInfo psi, Action<string>? log = null)
     {
         if (!OperatingSystem.IsLinux() || !psi.FileName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return psi;
-        if (!Ready) EnsureAsync(_ => { }).GetAwaiter().GetResult();   // callers normally await EnsureAsync first
+        // Callers await EnsureAsync first: waiting for it here would block the UI thread it needs.
+        if (!Ready) throw new InvalidOperationException("Proton is not set up: start again to set it up.");
         InstallDxc();
         InstallD3dCompiler();
-        var umu = UmuRun ?? throw new InvalidOperationException(
-            "umu-run was not found and could not be downloaded. Install umu-launcher (and python3) with your package manager.");
+        var umu = UmuRun!;
 
         var args = new List<string> { psi.FileName };
         args.AddRange(psi.ArgumentList.Count > 0 ? psi.ArgumentList : SplitArgs(psi.Arguments));
@@ -231,21 +233,49 @@ public static class Proton
     }
 
     /// <summary>
-    /// Runs the start in a systemd scope limited to the RAM available now less AL_KEEP_FREE_MB (4096; 0: no limit),
-    /// without swap: a runner that outgrows it is stopped instead of the whole system freezing.
+    /// Runs the start in a systemd scope whose RAM is the RAM available now less AL_KEEP_FREE_MB (4096; 0: no limit):
+    /// past it the runner swaps, as Windows uses its page file, and the rest of the system keeps its RAM.
     /// Nothing changes without systemd-run or a user session that takes the scope.
     /// </summary>
-    private static void LimitMemory(ProcessStartInfo psi, Action<string>? log)
+    /// <remarks>Needs the arguments in ArgumentList.</remarks>
+    public static void LimitMemory(ProcessStartInfo psi, Action<string>? log)
     {
         var keep = psi.Environment.TryGetValue("AL_KEEP_FREE_MB", out var set) && int.TryParse(set, out var mb) ? mb : 4096;
         if (keep <= 0 || Tools.Find("systemd-run") is not { } run || AvailableMb() is not { } available) return;
         var limit = Math.Max(available - keep, 1024);
-        string[] scope = ["--user", "--scope", "--quiet", "-p", $"MemoryMax={limit}M", "-p", "MemorySwapMax=0", "--"];
+        string[] scope = ["--user", "--scope", "--quiet", "-p", $"MemoryMax={limit}M", "--"];
         if (!Runs(run, [.. scope, "true"])) return;
         psi.ArgumentList.Insert(0, psi.FileName);
         for (var i = scope.Length - 1; i >= 0; i--) psi.ArgumentList.Insert(0, scope[i]);
+        // Named, so MemoryLimitHit can ask systemd how it ended.
+        psi.ArgumentList.Insert(0, $"{ScopeArg}{Environment.ProcessId}-{Interlocked.Increment(ref _scopes)}");
         psi.FileName = run;
-        log?.Invoke($"Memory limit for this start: {limit / 1024.0:0.0} GB ({available / 1024.0:0.0} GB of RAM are free). If the game closes while it loads, close other programs first.");
+        log?.Invoke($"Memory limit for this start: {limit / 1024.0:0.0} GB of RAM ({available / 1024.0:0.0} GB are free); past it the game uses swap.");
+    }
+
+    private const string ScopeArg = "--unit=americas-launcher-";
+    private static int _scopes;
+
+    /// <summary>After a start LimitMemory capped: logs when the limit stopped it (RAM and swap used up), and clears the scope.</summary>
+    public static void MemoryLimitHit(ProcessStartInfo psi, Action<string>? log)
+    {
+        if (psi.ArgumentList.FirstOrDefault(a => a.StartsWith(ScopeArg, StringComparison.Ordinal)) is not { } arg
+            || Tools.Find("systemctl") is not { } ctl) return;
+        var unit = arg["--unit=".Length..] + ".scope";
+        try
+        {
+            using var p = Process.Start(new ProcessStartInfo(ctl, ["--user", "show", "-p", "Result", "--value", unit]) { RedirectStandardOutput = true })!;
+            var result = p.StandardOutput.ReadToEnd().Trim();
+            p.WaitForExit(5000);
+            if (result == "oom-kill")
+                log?.Invoke("[!!] The game was stopped: it used up the memory limit of this start and the swap. Close other programs " +
+                    "or add swap, then try again (AL_KEEP_FREE_MB in the launch options sets how much RAM stays free; 0: no limit).");
+        }
+        catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception)
+        {
+            // Only the report is lost; the game has already ended.
+        }
+        Runs(ctl, ["--user", "reset-failed", unit]);
     }
 
     /// <summary>MemAvailable of /proc/meminfo in MB, or null if it cannot be read.</summary>

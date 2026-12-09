@@ -52,6 +52,15 @@ public static class WpfCompat
             get => Avalonia.Controls.ToolTip.GetTip(c);
             set => Avalonia.Controls.ToolTip.SetTip(c, value);
         }
+
+        /// <summary>A property that follows a theme resource, so a theme or language change reaches it.</summary>
+        public IDisposable SetResourceReference(AvaloniaProperty property, string key) =>
+            c.Bind(property, c.GetResourceObservable(key));
+    }
+
+    extension(RoutedEventArgs e)
+    {
+        public object? OriginalSource => e.Source;
     }
 
     public static Avalonia.Controls.Window? MainWindowOrNull =>

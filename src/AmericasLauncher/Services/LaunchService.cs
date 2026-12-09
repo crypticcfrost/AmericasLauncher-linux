@@ -118,7 +118,7 @@ public sealed class LaunchService
         else if (OperatingSystem.IsLinux())
         {
             // umu-run (Proton) runs the exe; sh does the redirect that cmd does on Windows.
-            if (!await Proton.EnsureAsync(log, ct)) throw new InvalidOperationException("umu-run is needed to run the runner.");
+            await Proton.EnsureAsync(log, ct);
             if (string.Equals(p.Id, "nvidia", StringComparison.OrdinalIgnoreCase)) await DarnerSdks.EnsureAsync(log, ct);
             psi.FileName = exe;
             psi.Arguments = args;
@@ -146,6 +146,7 @@ public sealed class LaunchService
                 tailDone.Cancel();
                 tail?.Wait(2000);
                 log($"Process exited with code {process.ExitCode}.");
+                Proton.MemoryLimitHit(psi, log);
             }
             catch { /* ignore if window already closed */ }
 

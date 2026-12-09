@@ -53,7 +53,7 @@ public partial class MainWindow
 
         if (text.Length > 0 && !(isFolder ? Directory.Exists(text) : File.Exists(text)))
         {
-            LocBox.Show((isFolder ? "The game folder does not exist: " : "The game exe does not exist: ") + text,
+            LocBox.Show(string.Format(Localizer.T(isFolder ? "The game folder does not exist: {0}" : "The game exe does not exist: {0}"), text),
                 "Settings", MessageBoxButton.OK, MessageBoxImage.Warning);
             box.Text = current;
             return;

@@ -204,6 +204,7 @@ public partial class MainWindow
         var cts = new CancellationTokenSource();
         _launchCts = cts;
         _launchProfile = profile;
+        DiscordRpcService.SetBuild(DiscordBuildName(profile));
         SetLaunchUi(true);
         try
         {
@@ -216,7 +217,7 @@ public partial class MainWindow
             process.EnableRaisingEvents = true;
             process.Exited += (_, _) =>
             {
-                try { Dispatcher.Invoke(() => EndLaunch(cts)); }
+                try { Dispatcher.Invoke(() => { Proton.MemoryLimitHit(process.StartInfo, Log); EndLaunch(cts); }); }
                 catch { /* the window is closing */ }
             };
             _runningProcess = process;

@@ -35,6 +35,9 @@ public static partial class Localizer
             Portuguese => Portuguese,
             Persian => Persian,
             SimplifiedChinese or SimplifiedChineseRegion => SimplifiedChinese,
+            TraditionalChinese or "zh-TW" or "zh-HK" or "zh-MO" => TraditionalChinese,
+            Catalan => Catalan,
+            Galician => Galician,
             _ => English
         };
         Cache.Clear();

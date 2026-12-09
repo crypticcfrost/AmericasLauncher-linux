@@ -47,7 +47,6 @@ public partial class MainWindow : Window
         Width = Math.Min(1600, SystemParameters.WorkArea.Width);
         Height = Math.Min(900, SystemParameters.WorkArea.Height);
         BuildNvOtherSettings();
-        BuildCnfSettings();
 
         // The version always comes from the assembly (csproj / release tag), never from hard-coded text.
         var version = LauncherUpdateService.CurrentVersionString;
@@ -58,6 +57,8 @@ public partial class MainWindow : Window
 
         _config = _configService.Load();
         CnfFolderOverride = _config.CnfFolder;
+        CnfCommunityFolderOverride = _config.CnfCommunityFolder;
+        CnfAmdFolderOverride = _config.CnfAmdFolder;
         _profiles = ConfigService.LoadProfiles();
         foreach (var id in CustomIds)
         {
@@ -66,7 +67,7 @@ public partial class MainWindow : Window
             if (customProfile != null && !string.IsNullOrWhiteSpace(url))
                 customProfile.GitUrl = url;
             var (box, _) = CustomUi(id);
-            if (box != null) box.Text = url;
+            if (box != null) box.Text = CustomLocal(id) is { Length: > 0 } local ? local : url;
         }
         _launchStore = LaunchOptionsStore.Load();   // never throws; an unreadable file is set aside
         if (_launchStore.LoadProblem != null) Log("[!] " + _launchStore.LoadProblem);
@@ -77,23 +78,29 @@ public partial class MainWindow : Window
         RunnerBox.ItemsSource = _launchProfiles;
         RunnerService.CustomRunnersRoot = _config.CustomRunnersDir;
         RunnerService.CustomCacheRoot = _config.CustomCacheDir;
+        RunnerService.LocalSources = _config.CustomRunnerLocalFolders;
 
         RunnerBox.SelectedItem = _launchProfiles.FirstOrDefault(p => p.Id == _config.SelectedRunnerId) ?? _launchProfiles.FirstOrDefault();
         GameFolderBox.Text = _config.GameFolder;
         GameExeBox.Text = _config.GameExe;
         AutoUpdateToggle.IsChecked = _config.AutoUpdate;
+        DiscordRpcToggle.IsChecked = _config.DiscordRpcEnabled;
 
         // Restore the saved launcher language.
         _languageInit = true;
-        LanguageBox.SelectedIndex = _config.Language == Localizer.Russian ? 1 : _config.Language == Localizer.Spanish ? 2 : _config.Language == Localizer.French ? 3 : _config.Language == Localizer.Turkish ? 4 : _config.Language == Localizer.Polish ? 5 : _config.Language == Localizer.Portuguese ? 6 : _config.Language == Localizer.SimplifiedChinese ? 7 : _config.Language == Localizer.Italian ? 8 : _config.Language == Localizer.Persian ? 9 : _config.Language == Localizer.Thai ? 10 : 0;
-        _languageInit = false;
         Localizer.SetLanguage(_config.Language);
+        LanguageBox.SelectedValue = Localizer.Language;
+        _languageInit = false;
         Localizer.Apply(this);
         UseRecommendedToggle.IsChecked = _config.UseRecommended;
         UseRecommendedToggle.Content = _config.UseRecommended ? "Recommended settings: ON" : "Recommended settings: OFF";
         AutoUpdateToggle.Content = _config.AutoUpdate ? "Auto Update: ON" : "Auto Update: OFF";
+        DiscordRpcToggle.Content = _config.DiscordRpcEnabled ? "Discord RPC: ON" : "Discord RPC: OFF";
+        DiscordRpcService.SetEnabled(_config.DiscordRpcEnabled);
         ReviewBeforeBuildToggle.IsChecked = _config.ReviewBeforeBuild;
         ApplyReviewBeforeBuild();
+        ShowPreLaunchTipsToggle.IsChecked = _config.ShowPreLaunchTips;
+        ApplyShowPreLaunchTips();
         UpdateMissingPathsBanner();
         UpdateConsoleState();
         UpdateGpuState();
@@ -104,7 +111,7 @@ public partial class MainWindow : Window
         Loaded += (_, _) => { LoadReleaseNotes(); UpdateOneClickState(); Localizer.ApplyAll(); };   // the launcher opens on Home
         Loaded += async (_, _) => await AutoCheckUpdateAsync();
 
-        Loaded += async (_, _) => await CheckAllRunnersHealthAsync();
+        Loaded += async (_, _) => { await CheckAllRunnersHealthAsync(); _ = CheckCnfUpdatesAsync(); };
         UpdateRunnerLegendAndButtons(Selected);
 
         // Attached after the initial selection so it does not fire during setup.
@@ -159,7 +166,7 @@ public partial class MainWindow : Window
             FlushLog(_cnfLogQueue, CnfLogBox);
         };
         _logTimer.Start();
-        Closed += (_, _) => _logTimer!.Stop();
+        Closed += (_, _) => { _logTimer!.Stop(); DiscordRpcService.Shutdown(); };
     }
 
     private static void FlushLog(ConcurrentQueue<string> queue, AnsiLogBox log)
@@ -300,6 +307,17 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>A Custom Runner's local source folder ("" when it uses a GitHub URL).</summary>
+    private string CustomLocal(string id) =>
+        _config.CustomRunnerLocalFolders.TryGetValue(id.ToLowerInvariant(), out var dir) ? dir : "";
+
+    private void SetCustomLocal(string id, string dir)
+    {
+        if (string.IsNullOrWhiteSpace(dir)) _config.CustomRunnerLocalFolders.Remove(id.ToLowerInvariant());
+        else _config.CustomRunnerLocalFolders[id.ToLowerInvariant()] = dir;
+        RunnerService.LocalSources = _config.CustomRunnerLocalFolders;
+    }
+
     private (TextBox? Box, TextBlock? Status) CustomUi(string id) => id.ToLowerInvariant() switch
     {
         "custom2" => (CustomRunner2UrlBox, CustomRunner2UrlStatusText),
@@ -310,25 +328,48 @@ public partial class MainWindow : Window
     private void CustomRunnerUrlSave_Click(object sender, RoutedEventArgs e) =>
         SaveCustomUrl((sender as FrameworkElement)?.Tag as string ?? "custom");
 
+    /// <summary>Picks a local source folder for a Custom Runner and fills its box.</summary>
+    private void CustomRunnerLocalBrowse_Click(object sender, RoutedEventArgs e)
+    {
+        var id = (sender as FrameworkElement)?.Tag as string ?? "custom";
+        var dlg = new OpenFolderDialog { Title = Localizer.T("Select the local source folder") };
+        if (CustomLocal(id) is { Length: > 0 } current && Directory.Exists(current)) dlg.InitialDirectory = current;
+        if (dlg.ShowDialog(this) != true || string.IsNullOrWhiteSpace(dlg.FolderName)) return;
+        var (box, _) = CustomUi(id);
+        if (box != null) box.Text = dlg.FolderName;
+        SaveCustomUrl(id);
+    }
+
     private void SaveCustomUrl(string id)
     {
         var (box, status) = CustomUi(id);
-        var url = (box?.Text ?? "").Trim().TrimEnd('/');
-        if (url.EndsWith(".git", StringComparison.OrdinalIgnoreCase))
-            url = url[..^4];
-
-        SetCustomUrl(id, url);
+        var text = (box?.Text ?? "").Trim().TrimEnd('/');
+        // The box takes a GitHub URL or a local source folder: an existing folder is used as it is.
+        var local = text.Length > 0 && Directory.Exists(text) ? Path.GetFullPath(text) : "";
+        if (local.Length > 0)
+        {
+            SetCustomLocal(id, local);
+            SetCustomUrl(id, "");
+        }
+        else
+        {
+            if (text.EndsWith(".git", StringComparison.OrdinalIgnoreCase)) text = text[..^4];
+            SetCustomLocal(id, "");
+            SetCustomUrl(id, text);
+        }
         _configService.Save(_config);
 
         var custom = _profiles.FirstOrDefault(p => string.Equals(p.Id, id, StringComparison.OrdinalIgnoreCase));
-        if (custom != null) custom.GitUrl = url;
+        if (custom != null) custom.GitUrl = CustomUrl(id);
 
         if (status != null)
         {
-            status.Text = string.IsNullOrWhiteSpace(url)
-                ? "Cleared. This Custom Runner's buttons are disabled until a GitHub URL is set."
-                : $"Saved: {url}";
-            status.Foreground = string.IsNullOrWhiteSpace(url) ? Brushes.Orange : Brushes.LimeGreen;
+            status.Text = local.Length > 0
+                ? $"Local source saved: {local} (nothing is downloaded, updated or checked for it)"
+                : string.IsNullOrWhiteSpace(CustomUrl(id))
+                    ? "Cleared. This Custom Runner's buttons are disabled until a GitHub URL or a local folder is set."
+                    : $"Saved: {CustomUrl(id)}";
+            status.Foreground = local.Length > 0 || !string.IsNullOrWhiteSpace(CustomUrl(id)) ? Brushes.LimeGreen : Brushes.Orange;
         }
 
         UpdateRunnerLegendAndButtons(Selected);
@@ -412,10 +453,12 @@ public partial class MainWindow : Window
                 Path.Combine(localAppData, "xcl"),
                 Path.Combine(localAppData, "revictory"),
                 CnfDefaultFolder,      // CNF (original), incl. the folder after a move
-                CnfCommunityFolder,    // Community CNF-Larp
-                CnfAmdFolder           // Larp-AMD
+                CnfCommunityDefaultFolder, // Community CNF-Larp (Larpcity)
+                CnfAmdDefaultFolder        // Larp-AMD
             ];
             if (!string.IsNullOrWhiteSpace(CnfFolderOverride)) dirsToDelete = dirsToDelete.Append(CnfFolderOverride).ToArray();
+            if (!string.IsNullOrWhiteSpace(CnfCommunityFolderOverride)) dirsToDelete = dirsToDelete.Append(CnfCommunityFolderOverride).ToArray();
+            if (!string.IsNullOrWhiteSpace(CnfAmdFolderOverride)) dirsToDelete = dirsToDelete.Append(CnfAmdFolderOverride).ToArray();
 
             foreach (var dir in dirsToDelete.Distinct(StringComparer.OrdinalIgnoreCase))
             {
@@ -427,8 +470,13 @@ public partial class MainWindow : Window
             _config.CnfFolder = "";
             _config.CnfTag = "";
             _config.CnfCommunityTag = "";
+            _config.CnfCommunityLinux = false;
             _config.CnfAmdTag = "";
             CnfFolderOverride = "";
+            _config.CnfCommunityFolder = "";
+            _config.CnfAmdFolder = "";
+            CnfCommunityFolderOverride = "";
+            CnfAmdFolderOverride = "";
             _cnfExpanded = false;
             CnfDetailPanel.Visibility = Visibility.Collapsed;
             UpdateCnfCards();
@@ -943,6 +991,7 @@ public partial class MainWindow : Window
         _nvidiaCts = cts;
         _nvidiaRunning = true;
         UpdateNvidiaState();
+        DiscordRpcService.SetBuild("Darner");
         NvidiaLog($"> {exe}");
         // "Preload shaders" is for this start only.
         var preload = _preloadOnce;
@@ -975,6 +1024,7 @@ public partial class MainWindow : Window
             cts.Dispose();
             _nvidiaRunning = false;
             UpdateNvidiaState();
+            DiscordRpcService.ClearBuild();
             LoadNvidiaSettings();   // the first run creates the settings file
         }
     }
@@ -1469,10 +1519,12 @@ public partial class MainWindow : Window
 
     private async void Nav_Checked(object sender, RoutedEventArgs e)
     {
-        if (LaunchView == null || PortStatusView == null || SettingsView == null || NvidiaView == null || FoxHoundView == null || ReVIctoryView == null || CnfView == null || HomeView == null || SaveView == null || ModsView == null) return;
+        if (LaunchView == null || ReleaseNotesView == null || PortStatusView == null || SettingsView == null || NvidiaView == null || FoxHoundView == null || ReVIctoryView == null || CnfView == null || HomeView == null || SaveView == null || ModsView == null) return;
         FlushLaunchOptionsSave();   // an edit made just before leaving Settings is saved
         HomeView.Visibility = HomeNavButton.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-        if (HomeNavButton.IsChecked == true) { LoadReleaseNotes(); UpdateOneClickState(); }
+        if (HomeNavButton.IsChecked == true) UpdateOneClickState();
+        ReleaseNotesView.Visibility = ReleaseNotesNavButton.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        if (ReleaseNotesNavButton.IsChecked == true) LoadReleaseNotes();
         SaveView.Visibility = SaveNavButton.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         if (SaveNavButton.IsChecked == true) { RefreshSavePage(); RefreshVictorySavePage(); _ = RefreshAutoSaveListAsync(); }
         ModsView.Visibility = ModsNavButton.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
@@ -1814,62 +1866,85 @@ public partial class MainWindow : Window
     {
         var cacheDir = RunnerService.PipelineCacheDir;
         PipelineCachePathText.Text = cacheDir;
+        PipelineCacheLoadingText.Visibility = Visibility.Visible;
+        DarnerCacheLoadingText.Visibility = Visibility.Visible;
+        CnfOriginalCacheLoadingText.Visibility = Visibility.Visible;
+        CnfCacheLoadingText.Visibility = Visibility.Visible;
+        CnfAmdCacheLoadingText.Visibility = Visibility.Visible;
+        RunnerStorageLoadingText.Visibility = Visibility.Visible;
 
         var (cacheBytes, items) = await Task.Run(() =>
         {
             var cBytes = RunnerService.GetDirectorySize(cacheDir);
-            var list = _profiles.Select(p =>
-            {
-                var dir = RunnerService.SourceDir(p);
-                var bytes = RunnerService.GetDirectorySize(dir);
-                var exists = Directory.Exists(dir);
-                return new RunnerStorageItem(
-                    p,
-                    p.Name,
-                    exists ? RunnerService.FormatBytes(bytes) : "Not installed",
-                    exists);
-            }).ToList();
-            // CNF is not a profile: its row shows the folder and can't be deleted from here.
-            var cnfBytes = RunnerService.GetDirectorySize(CnfFolderPath);
-            list.Add(new RunnerStorageItem(
-                null,
-                "CNF",
-                Directory.Exists(CnfFolderPath) ? RunnerService.FormatBytes(cnfBytes) : "Not installed",
-                false,
-                CnfFolderPath));
+            // Built-in runners first, then the three CNF runners, then Custom Runners that have a GitHub link (last).
+            // A Custom Runner without a link is not shown here.
+            var list = _profiles.Where(p => !p.IsCustom).Select(StorageItemFor).ToList();
+            list.Add(CnfStorageItem("Original CNF", CnfOriginalFolder));
+            list.Add(CnfStorageItem("Larpcity (Community)", CnfCommunityFolder));
+            list.Add(CnfStorageItem("Larp-AMD", CnfAmdFolder));
+            list.AddRange(_profiles.Where(p => p.IsCustom && !string.IsNullOrWhiteSpace(p.GitUrl)).Select(StorageItemFor));
             return (cBytes, list);
         });
 
         PipelineCacheSizeText.Text = Directory.Exists(cacheDir) ? RunnerService.FormatBytes(cacheBytes) : "0 B";
         DeletePipelineCacheButton.IsEnabled = Directory.Exists(cacheDir);
+        PipelineCacheLoadingText.Visibility = Visibility.Collapsed;
         RunnerStorageList.ItemsSource = items;
+        RunnerStorageLoadingText.Visibility = Visibility.Collapsed;
 
         var darnerCache = DarnerCacheDir;
         var darnerBytes = await Task.Run(() => RunnerService.GetDirectorySize(darnerCache));
         DarnerCachePathText.Text = darnerCache;
         DarnerCacheSizeText.Text = Directory.Exists(darnerCache) ? RunnerService.FormatBytes(darnerBytes) : "0 B";
         DeleteDarnerCacheButton.IsEnabled = Directory.Exists(darnerCache);
+        DarnerCacheLoadingText.Visibility = Visibility.Collapsed;
 
-        var cnfCache = CnfCacheDir;
-        var cnfCacheBytes = await Task.Run(() => RunnerService.GetDirectorySize(cnfCache));
-        CnfCachePathText.Text = cnfCache;
-        CnfCacheSizeText.Text = Directory.Exists(cnfCache) ? RunnerService.FormatBytes(cnfCacheBytes) : "0 B";
-        DeleteCnfCacheButton.IsEnabled = Directory.Exists(cnfCache);
+        await RefreshCacheRowAsync(CnfOriginalFolder, CnfOriginalCachePathText, CnfOriginalCacheSizeText, DeleteCnfOriginalCacheButton, CnfOriginalCacheLoadingText);
+        await RefreshCacheRowAsync(CnfCommunityFolder, CnfCachePathText, CnfCacheSizeText, DeleteCnfCacheButton, CnfCacheLoadingText);
+        await RefreshCacheRowAsync(CnfAmdFolder, CnfAmdCachePathText, CnfAmdCacheSizeText, DeleteCnfAmdCacheButton, CnfAmdCacheLoadingText);
     }
 
-    /// <summary>%LOCALAPPDATA%\CNF-Larp\cache: the shared cache folder of CNF.</summary>
-    private static string CnfCacheDir => Path.Combine(CnfFolderPath, "cache");
+    private static RunnerStorageItem StorageItemFor(RunnerProfile p)
+    {
+        var dir = RunnerService.SourceDir(p);
+        var exists = Directory.Exists(dir);
+        return new RunnerStorageItem(p, p.Name, exists ? RunnerService.FormatBytes(RunnerService.GetDirectorySize(dir)) : "Not installed", exists);
+    }
 
-    private async void DeleteCnfCache_Click(object sender, RoutedEventArgs e)
+    /// <summary>One CNF runner's row in Installed Runners: its own folder, deletable when it exists.</summary>
+    private static RunnerStorageItem CnfStorageItem(string name, string folder)
+    {
+        var exists = Directory.Exists(folder);
+        return new RunnerStorageItem(null, name,
+            exists ? RunnerService.FormatBytes(RunnerService.GetDirectorySize(folder)) : "Not installed",
+            exists, folder);
+    }
+
+    /// <summary>Shows one shared cache row: the cache folder inside a CNF runner's folder.</summary>
+    private static async Task RefreshCacheRowAsync(string folder, TextBlock pathText, TextBlock sizeText, Button deleteButton, TextBlock loadingText)
+    {
+        var cache = Path.Combine(folder, "cache");
+        var bytes = await Task.Run(() => RunnerService.GetDirectorySize(cache));
+        pathText.Text = cache;
+        sizeText.Text = Directory.Exists(cache) ? RunnerService.FormatBytes(bytes) : "0 B";
+        deleteButton.IsEnabled = Directory.Exists(cache);
+        loadingText.Visibility = Visibility.Collapsed;
+    }
+
+    private async void DeleteCnfCache_Click(object sender, RoutedEventArgs e) => await DeleteCnfCacheAsync(CnfCommunityFolder, "Larpcity (Community)");
+    private async void DeleteCnfOriginalCache_Click(object sender, RoutedEventArgs e) => await DeleteCnfCacheAsync(CnfOriginalFolder, "Original CNF");
+    private async void DeleteCnfAmdCache_Click(object sender, RoutedEventArgs e) => await DeleteCnfCacheAsync(CnfAmdFolder, "Larp-AMD");
+
+    private async Task DeleteCnfCacheAsync(string folder, string name)
     {
         try
         {
-            await Task.Run(() => RunnerService.DeleteDirectorySafe(CnfCacheDir));
+            await Task.Run(() => RunnerService.DeleteDirectorySafe(Path.Combine(folder, "cache")));
             await RefreshStorageAsync();
         }
         catch (Exception ex)
         {
-            LocBox.Show("Failed to delete the CNF cache: " + ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            LocBox.Show($"Failed to delete the {name} cache: " + ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
@@ -1905,7 +1980,13 @@ public partial class MainWindow : Window
 
     private async void DeleteRunner_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not Button { Tag: RunnerProfile profile }) return;
+        if (sender is not Button { Tag: RunnerStorageItem item }) return;
+        if (item.Profile is null)
+        {
+            await DeleteCnfFolderAsync(item);
+            return;
+        }
+        var profile = item.Profile;
         try
         {
             await Task.Run(() => RunnerService.DeleteDirectorySafe(RunnerService.SourceDir(profile)));
@@ -1923,6 +2004,35 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             LocBox.Show($"Failed to delete {profile.Name}: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    /// <summary>Deletes a CNF runner's whole folder from Installed Runners and clears its recorded tag.</summary>
+    private async Task DeleteCnfFolderAsync(RunnerStorageItem item)
+    {
+        var folder = item.Location;
+        if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) return;
+        if (_cnfBusy || _cnfRunning)
+        {
+            LocBox.Show("Wait until the CNF runner has finished, then delete it.", "CNF", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        var answer = LocBox.Show($"Delete {item.Name}? Its whole folder is removed, including everything saved in it.\n\n{folder}",
+            "Delete", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+        if (answer != MessageBoxResult.Yes) return;
+        try
+        {
+            await Task.Run(() => RunnerService.DeleteDirectorySafe(folder));
+            if (folder == CnfCommunityFolder) _config.CnfCommunityTag = "";
+            else if (folder == CnfAmdFolder) _config.CnfAmdTag = "";
+            else _config.CnfTag = "";
+            _configService.Save(_config);
+            await RefreshStorageAsync();
+            UpdateCnfState();
+        }
+        catch (Exception ex)
+        {
+            LocBox.Show($"Failed to delete {item.Name}: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
@@ -2118,6 +2228,22 @@ public partial class MainWindow : Window
         _configService.Save(_config);
     }
 
+    private void DiscordRpc_Changed(object sender, RoutedEventArgs e)
+    {
+        // The XAML sets the toggle's state before the config is loaded in the constructor; the constructor applies the saved value.
+        if (_config is null) return;
+        var enabled = DiscordRpcToggle.IsChecked == true;
+        DiscordRpcToggle.Content = enabled ? "Discord RPC: ON" : "Discord RPC: OFF";
+        if (_config.DiscordRpcEnabled == enabled)
+        {
+            DiscordRpcService.SetEnabled(enabled);
+            return;
+        }
+        _config.DiscordRpcEnabled = enabled;
+        _configService.Save(_config);
+        DiscordRpcService.SetEnabled(enabled);
+    }
+
     private void ReviewBeforeBuild_Changed(object sender, RoutedEventArgs e)
     {
         var enabled = ReviewBeforeBuildToggle.IsChecked == true;
@@ -2126,6 +2252,21 @@ public partial class MainWindow : Window
         _configService.Save(_config);
         ApplyReviewBeforeBuild();
         _ = RefreshVersionAsync();
+    }
+
+    private void ShowPreLaunchTips_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_config is null) return;   // the XAML sets IsChecked before the config is loaded: nothing to save yet
+        var enabled = ShowPreLaunchTipsToggle.IsChecked == true;
+        if (_config.ShowPreLaunchTips == enabled) return;   // set at startup
+        _config.ShowPreLaunchTips = enabled;
+        _configService.Save(_config);
+        ApplyShowPreLaunchTips();
+    }
+
+    private void ApplyShowPreLaunchTips()
+    {
+        ShowPreLaunchTipsToggle.Content = _config.ShowPreLaunchTips ? "Show Pre-launch Tips: ON" : "Show Pre-launch Tips: OFF";
     }
 
     /// <summary>
@@ -2152,7 +2293,10 @@ public partial class MainWindow : Window
         foreach (var p in _profiles.Where(p => p.IsCustom))
         {
             var url = (p.GitUrl ?? "").Trim();
-            links.Add(new RunnerLink(p.Name, url.Length == 0 ? "No GitHub URL set yet. Set it in Custom Runners above." : url, url));
+            var local = CustomLocal(p.Id);
+            links.Add(new RunnerLink(p.Name,
+                url.Length > 0 ? url : local.Length > 0 ? "Local: " + local : "No GitHub URL set yet. Set it in Custom Runners above.",
+                url.Length > 0 ? url : local));
         }
         foreach (var (name, url) in new[]
         {
@@ -2183,6 +2327,7 @@ public partial class MainWindow : Window
     {
         if (sender is not Button { Tag: RunnerLink link }) return;
         var url = link.Url.Trim();
+        if (Directory.Exists(url)) { OpenFolder(url); return; }
         if (string.IsNullOrWhiteSpace(url))
         {
             LocBox.Show("No GitHub URL is set for this runner yet.", "Runners", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -2318,7 +2463,8 @@ public partial class MainWindow : Window
     private bool IsMissingCustomUrl(RunnerProfile? profile) =>
         profile != null &&
         IsCustomId(profile.Id) &&
-        string.IsNullOrWhiteSpace(CustomUrl(profile.Id));
+        string.IsNullOrWhiteSpace(CustomUrl(profile.Id)) &&
+        string.IsNullOrWhiteSpace(CustomLocal(profile.Id));
 
     private void SetBusy(bool busy)
     {
@@ -2355,7 +2501,14 @@ public partial class MainWindow : Window
         SetLogInputSender(null);
         cts.Dispose();
         SetLaunchUi(false);
+        DiscordRpcService.ClearBuild();
     }
+
+    private static string DiscordBuildName(RunnerProfile profile) => profile.Id switch
+    {
+        "nvidia" => "Darner",
+        _ => string.IsNullOrWhiteSpace(profile.Name) ? profile.Id : profile.Name
+    };
 
     /// <summary>
     /// Works at any time after Launch was clicked: while the game runs.
@@ -2407,6 +2560,7 @@ public partial class MainWindow : Window
             });
         });
         await Task.WhenAll(tasks);
+        RefreshUpdateDots();
     }
 
     private void UpdateRunnerLegendAndButtons(RunnerProfile? profile)
@@ -2444,6 +2598,7 @@ public partial class MainWindow : Window
         {
             GameFolderBox.Text = _config.GameFolder = dlg.FolderName;
             _configService.Save(_config);
+            UpdateOneClickState();   // the Settings highlight and the game picture follow the Game Folder
             UpdateMissingPathsBanner();
         }
     }
@@ -2461,6 +2616,7 @@ public partial class MainWindow : Window
         if (dlg.ShowDialog() == true)
         {
             GameExeBox.Text = _config.GameExe = dlg.FileName;
+            UpdateOneClickState();
 
             // Convenience: if no folder was chosen yet, use the exe's folder.
             if (string.IsNullOrWhiteSpace(_config.GameFolder))
@@ -2532,6 +2688,57 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>
+    /// The "Before you launch" tips. Returns true to start the game. "Don't show this again" turns the
+    /// tips off for later launches; the switch in Settings turns them back on.
+    /// </summary>
+    private bool ConfirmBeforeLaunch()
+    {
+        if (!_config.ShowPreLaunchTips) return true;
+
+        var tips =
+            "Before the game starts:\n\n" +
+            "• The Pipeline option no longer exists. The game already collects its cache while you play. " +
+            "By the second or third time you play, the pipelines are built.\n\n" +
+            "• The Xbox Series S / X option does not work with some runners. If you get a black screen or a crash, " +
+            "try the other Xbox Series version.\n\n" +
+            "• Using each runner's recommended settings is advised. You can see the recommended settings and what " +
+            "they do in Settings.";
+
+        var dontShowAgain = new CheckBox
+        {
+            Content = Localizer.T("Don't show this again"),
+            Foreground = Hex("#CBD5E1"),
+            Margin = new Thickness(0, 6, 0, 0)
+        };
+        var launch = new Button
+        {
+            Content = Localizer.T("Launch"), Style = (Style)FindResource("PatriotBlueButton"),
+            Padding = new Thickness(22, 8, 22, 8), IsDefault = true, Margin = new Thickness(0, 0, 8, 0)
+        };
+        var cancel = new Button
+        {
+            Content = Localizer.T("Cancel"), Style = (Style)FindResource("SecondaryButton"),
+            Padding = new Thickness(18, 8, 18, 8), IsCancel = true
+        };
+
+        var win = NewDialog(Localizer.T("Before you launch"), 560, 420);
+        var start = false;
+        launch.Click += (_, _) => { start = true; win.Close(); };
+        cancel.Click += (_, _) => win.Close();
+        win.Content = DialogLayout(new UIElement[] { Txt(Localizer.T(tips)), dontShowAgain }, launch, cancel);
+        win.ShowDialog();
+
+        if (start && dontShowAgain.IsChecked == true)
+        {
+            _config.ShowPreLaunchTips = false;
+            _configService.Save(_config);
+            ShowPreLaunchTipsToggle.IsChecked = false;   // its handler saves the same value again
+            ApplyShowPreLaunchTips();
+        }
+        return start;
+    }
+
     private async void Launch_Click(object sender, RoutedEventArgs e)
     {
         // The button is "Stop Game" from the first moment of the launch.
@@ -2573,20 +2780,12 @@ public partial class MainWindow : Window
         }
 
         // Tell the player what changed before the game starts; Cancel keeps the game from starting.
-        var notice = LocBox.Show(
-            "Before the game starts:\n\n" +
-            "• The Pipeline option no longer exists. The game already collects its cache while you play. " +
-            "By the second or third time you play, the pipelines are built.\n\n" +
-            "• The Xbox Series S / X option does not work with some runners. If you get a black screen or a crash, " +
-            "try the other Xbox Series version.\n\n" +
-            "• Using each runner's recommended settings is advised. You can see the recommended settings and what " +
-            "they do in Settings.",
-            "Before you launch", MessageBoxButton.OKCancel, MessageBoxImage.Information);
-        if (notice != MessageBoxResult.OK) return;
+        if (!ConfirmBeforeLaunch()) return;
 
         var cts = new CancellationTokenSource();
         _launchCts = cts;
         _launchProfile = profile;
+        DiscordRpcService.SetBuild(DiscordBuildName(profile));
         SetLaunchUi(true);
 
         await Start(null);

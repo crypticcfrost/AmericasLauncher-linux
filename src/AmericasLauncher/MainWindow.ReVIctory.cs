@@ -246,6 +246,7 @@ public partial class MainWindow
         _reviRunning = true;
         _reviNote = null;
         UpdateReVIctoryState();
+        DiscordRpcService.SetBuild("ReVIctory");
         try
         {
             const string args = "";
@@ -274,6 +275,7 @@ public partial class MainWindow
             cts.Dispose();
             _reviRunning = false;
             UpdateReVIctoryState();
+            DiscordRpcService.ClearBuild();
         }
     }
 

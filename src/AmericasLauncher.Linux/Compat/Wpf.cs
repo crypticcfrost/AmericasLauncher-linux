@@ -8,6 +8,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using AmericasLauncher.Services;
 
 namespace AmericasLauncher;
 
@@ -51,6 +52,15 @@ public static class WpfCompat
             get => Avalonia.Controls.ToolTip.GetTip(c);
             set => Avalonia.Controls.ToolTip.SetTip(c, value);
         }
+
+        /// <summary>A property that follows a theme resource, so a theme or language change reaches it.</summary>
+        public IDisposable SetResourceReference(AvaloniaProperty property, string key) =>
+            c.Bind(property, c.GetResourceObservable(key));
+    }
+
+    extension(RoutedEventArgs e)
+    {
+        public object? OriginalSource => e.Source;
     }
 
     public static Avalonia.Controls.Window? MainWindowOrNull =>
@@ -190,7 +200,6 @@ internal static class NativePicker
             }
             catch (Exception ex) { Console.Error.WriteLine("[picker] portal failed: " + ex.Message); }
             Console.Error.WriteLine("[picker] the desktop portal file chooser did not open; trying zenity/kdialog.");
-            if (!HasTool("zenity") && !HasTool("kdialog")) return null;
             _portalBroken = true;   // skip the dead portal for the rest of the session
         }
         return Helper(folder, title, start, types);
@@ -232,6 +241,9 @@ internal static class NativePicker
             }
             catch (Exception ex) { Console.Error.WriteLine($"[picker] {tool} failed: {ex.Message}"); }
         }
+        // No portal and no zenity/kdialog: say so instead of doing nothing when the button is clicked.
+        MessageBox.Show(Localizer.T("No file chooser found. Install zenity or kdialog, or type the path in the box and press Enter."),
+            string.IsNullOrWhiteSpace(title) ? "Americas Launcher" : title, MessageBoxButton.OK, MessageBoxImage.Information);
         return null;
     }
 

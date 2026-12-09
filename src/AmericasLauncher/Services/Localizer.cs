@@ -24,6 +24,9 @@ public static partial class Localizer
     public const string Portuguese = "pt";
     public const string Persian = "fa";
     public const string SimplifiedChinese = "zh-Hans";
+    public const string TraditionalChinese = "zh-Hant";
+    public const string Catalan = "ca";
+    public const string Galician = "gl";
     public const string SimplifiedChineseRegion = "zh-CN";
 
     /// <summary>True while a language other than English is on.</summary>
@@ -60,6 +63,9 @@ public static partial class Localizer
             Portuguese => PtData,
             Persian => FaData,
             SimplifiedChinese => ZhData,
+            TraditionalChinese => ZhHantData,
+            Catalan => CaData,
+            Galician => GlData,
             _ => RuData
         };
         foreach (var raw in data.Split('\n'))
@@ -72,7 +78,7 @@ public static partial class Localizer
         }
         // A shorter pattern such as "Installed: {0}" must not swallow a longer
         // message that also includes an update, a version, or a warning.
-        if (Language == Persian || Language == Thai)
+        if (Language is Persian or Thai or TraditionalChinese or Catalan or Galician)
             Patterns.Sort((left, right) => right.Specificity.CompareTo(left.Specificity));
     }
 
@@ -177,7 +183,7 @@ public static partial class Localizer
         if (_toEnglish == null)
         {
             var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var data in new[] { RuData, EsData, FrData, TrData, PlData, PtData, ZhData, ItData, FaData, ThData })
+            foreach (var data in new[] { RuData, EsData, FrData, TrData, PlData, PtData, ZhData, ItData, FaData, ThData, ZhHantData, CaData, GlData })
                 foreach (var raw in data.Split('\n'))
                 {
                     var line = raw.TrimEnd('\r');

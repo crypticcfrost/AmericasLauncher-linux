@@ -14,6 +14,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 #endif
+using AmericasLauncher.Models;
 using AmericasLauncher.Services;
 
 namespace AmericasLauncher;
@@ -46,6 +47,8 @@ public partial class MainWindow
     private string? _cnfNote;
     private string? _cnfLatestTag;
     private string? _cnfLatestUrl;
+    /// <summary>The UPDATE zip of the newest Community CNF-Larp release, null when it has none.</summary>
+    private string? _cnfLatestUpdateUrl;
     private Action<string>? _cnfSend;
     private CancellationTokenSource? _cnfCts;
     private readonly ConcurrentQueue<string> _cnfLogQueue = new();
@@ -68,11 +71,40 @@ public partial class MainWindow
 
     private static CnfRunner CnfActive = CnfRunner.Original;
 
-    private static string CnfCommunityFolder =>
+    /// <summary>The Larpcity / Larp-AMD folder the user chose or moved it to. Empty means its default folder.</summary>
+    internal static string CnfCommunityFolderOverride = "";
+    internal static string CnfAmdFolderOverride = "";
+
+    private static string CnfCommunityDefaultFolder =>
         Path.Combine(Paths.GameLocalAppData, "CNF-Larp-Community");
 
-    private static string CnfAmdFolder =>
+    private static string CnfAmdDefaultFolder =>
         Path.Combine(Paths.GameLocalAppData, "CNF-Larp-AMD");
+
+    private static string CnfCommunityFolder =>
+        string.IsNullOrWhiteSpace(CnfCommunityFolderOverride) ? CnfCommunityDefaultFolder : CnfCommunityFolderOverride;
+
+    private static string CnfAmdFolder =>
+        string.IsNullOrWhiteSpace(CnfAmdFolderOverride) ? CnfAmdDefaultFolder : CnfAmdFolderOverride;
+
+    /// <summary>The default folder of the runner that is shown.</summary>
+    private static string CnfActiveDefaultFolder => CnfActive switch
+    {
+        CnfRunner.Community => CnfCommunityDefaultFolder,
+        CnfRunner.Amd => CnfAmdDefaultFolder,
+        _ => CnfDefaultFolder,
+    };
+
+    /// <summary>The folder override of the runner that is shown ("" = its default folder).</summary>
+    private static string CnfActiveFolderOverride => CnfActive switch
+    {
+        CnfRunner.Community => CnfCommunityFolderOverride,
+        CnfRunner.Amd => CnfAmdFolderOverride,
+        _ => CnfFolderOverride,
+    };
+
+    /// <summary>The folder name of the runner that is shown: CNF-Larp, CNF-Larp-Community or CNF-Larp-AMD.</summary>
+    private static string CnfActiveFolderName => Path.GetFileName(CnfActiveDefaultFolder);
 
     private static string CnfRunnerFolder => CnfActive == CnfRunner.Amd ? CnfAmdFolder : CnfCommunityFolder;
 
@@ -105,17 +137,19 @@ public partial class MainWindow
     /// <summary>CNF files are present. The launcher's own Install also records a tag in the
     /// config, but a manual zip extract (see the manual-install hint) may not have one.</summary>
     private bool CnfFilesPresent => Directory.Exists(CnfFolderPath)
-        && File.Exists(Path.Combine(CnfFolderPath, "series-s.cmd"))
-        && File.Exists(Path.Combine(CnfFolderPath, "bin", "larp.exe"));
+        && File.Exists(Path.Combine(CnfFolderPath, "bin", "larp.exe"))
+        && (File.Exists(Path.Combine(CnfFolderPath, "series-s.cmd")) || File.Exists(Path.Combine(CnfFolderPath, "series-x.cmd")));
 
-    private bool CnfInstalled => CnfFilesPresent
-        || (!string.IsNullOrEmpty(CnfActiveTag) && Directory.Exists(CnfFolderPath));
+    // Installed means the game files are there. A saved tag or an existing (mods) folder alone does not count: both stay
+    // behind after the files are deleted.
+    private bool CnfInstalled => CnfFilesPresent;
 
     private void CnfLog(string msg) => _cnfLogQueue.Enqueue(msg);
 
     private void UpdateCnfState()
     {
         if (CnfStatusText == null) return;
+        RefreshUpdateDots();
         if (CnfConfigureHintText != null)
         {
             CnfConfigureHintText.Visibility = _cnfConfiguring ? Visibility.Visible : Visibility.Collapsed;
@@ -148,8 +182,8 @@ public partial class MainWindow
         CnfInstallButton.IsEnabled = !_cnfBusy && !_cnfRunning;
         CnfCheckButton.IsEnabled = !_cnfBusy && !_cnfRunning;
         if (CnfSetDefaultFolderButton != null)
-            CnfSetDefaultFolderButton.Visibility = string.IsNullOrWhiteSpace(CnfFolderOverride) ? Visibility.Collapsed : Visibility.Visible;
-        if (CnfGearButton != null) CnfGearButton.Visibility = CnfActive == CnfRunner.Original ? Visibility.Visible : Visibility.Collapsed;
+            CnfSetDefaultFolderButton.Visibility = string.IsNullOrWhiteSpace(CnfActiveFolderOverride) ? Visibility.Collapsed : Visibility.Visible;
+        if (CnfOriginalWarningText != null) CnfOriginalWarningText.Visibility = CnfActive == CnfRunner.Original && !OperatingSystem.IsLinux() ? Visibility.Visible : Visibility.Collapsed;
         CnfPlaySButton.IsEnabled = installed && !_cnfBusy && !_cnfRunning;
         CnfPlayXButton.IsEnabled = installed && !_cnfBusy && !_cnfRunning;
         CnfStopButton.IsEnabled = _cnfRunning;
@@ -242,6 +276,28 @@ public partial class MainWindow
         CnfCardAmd.Background = _cnfExpanded && CnfActive == CnfRunner.Amd ? selected : normal;
     }
 
+    /// <summary>Opens the given CNF section on the CNF page (as clicking its card does), so Quick Play works in that section.</summary>
+    private void OpenCnfSection(CnfRunner runner)
+    {
+        CnfActive = runner;
+        _cnfExpanded = true;
+        _cnfNote = null;
+        _cnfLatestTag = null;
+        _cnfLatestUrl = null;
+        CnfDetailPanel.Visibility = Visibility.Visible;
+        UpdateCnfCards();
+        CnfHeaderDescription.Text = Localizer.T(runner switch
+        {
+            CnfRunner.Community => "Install downloads the nvidia-FULL or amd-FULL release from github.com/gamingwithhomie/larp, then runs configure.cmd in the log below. Play runs series-s.cmd or series-x.cmd.",
+            CnfRunner.Amd => "Install downloads the zip release from github.com/iceboerg00/larp-amd, then runs configure.cmd in the log below. Play runs series-s.cmd or series-x.cmd.",
+            _ => "Install downloads larp.zip, extracts it and then runs configure.cmd in the log below. Play runs series-s.cmd or series-x.cmd.",
+        });
+        RefreshCnfPaths();
+        LoadCnfSettings();
+        UpdateCnfState();
+        CnfNavButton.IsChecked = true;
+    }
+
     private void CnfSelectRunner(CnfRunner runner)
     {
         if (_cnfBusy || _cnfRunning)
@@ -254,6 +310,7 @@ public partial class MainWindow
         _cnfNote = null;
         _cnfLatestTag = null;
         _cnfLatestUrl = null;
+        _cnfLatestUpdateUrl = null;
         CnfDetailPanel.Visibility = _cnfExpanded ? Visibility.Visible : Visibility.Collapsed;
         UpdateCnfCards();
         var description = runner switch
@@ -273,11 +330,25 @@ public partial class MainWindow
         UpdateCnfState();
     }
 
-    /// <summary>Remembers the CNF folder (the default one is stored as empty) and refreshes everything that uses it.</summary>
+    /// <summary>Remembers the folder of the runner that is shown (its default folder is stored as empty) and refreshes everything that uses it.</summary>
     private void CnfSetFolder(string folder)
     {
-        CnfFolderOverride = string.Equals(folder.TrimEnd('\\'), CnfDefaultFolder, StringComparison.OrdinalIgnoreCase) ? "" : folder;
-        _config.CnfFolder = CnfFolderOverride;
+        var value = string.Equals(folder.TrimEnd('\\'), CnfActiveDefaultFolder.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase) ? "" : folder;
+        switch (CnfActive)
+        {
+            case CnfRunner.Community:
+                CnfCommunityFolderOverride = value;
+                _config.CnfCommunityFolder = value;
+                break;
+            case CnfRunner.Amd:
+                CnfAmdFolderOverride = value;
+                _config.CnfAmdFolder = value;
+                break;
+            default:
+                CnfFolderOverride = value;
+                _config.CnfFolder = value;
+                break;
+        }
         _configService.Save(_config);
         RefreshCnfPaths();
         UpdateCnfState();
@@ -304,14 +375,22 @@ public partial class MainWindow
         var looksLikeCnf = File.Exists(Path.Combine(folder, "bin", "larp.exe"))
             || File.Exists(Path.Combine(folder, "series-s.cmd"))
             || File.Exists(Path.Combine(folder, "series-x.cmd"));
+        // Picking bin itself (where larp.exe is) means its parent folder.
+        if (!looksLikeCnf && string.Equals(Path.GetFileName(folder.TrimEnd('\\')), "bin", StringComparison.OrdinalIgnoreCase)
+            && File.Exists(Path.Combine(folder, "larp.exe")))
+        {
+            folder = Path.GetDirectoryName(folder.TrimEnd('\\'))!;
+            looksLikeCnf = true;
+        }
         if (!looksLikeCnf)
         {
             LocBox.Show("This folder does not look like CNF-Larp. Pick the folder that contains bin\\larp.exe, series-s.cmd or series-x.cmd.",
                 "CNF", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
-        // The chosen folder is always used as CNF-Larp: rename it when it has another name.
-        if (!string.Equals(Path.GetFileName(folder.TrimEnd('\\')), "CNF-Larp", StringComparison.OrdinalIgnoreCase))
+        // The original CNF folder is always used as CNF-Larp: rename it when it has another name.
+        // Larpcity and Larp-AMD keep the chosen folder as it is.
+        if (CnfActive == CnfRunner.Original && !string.Equals(Path.GetFileName(folder.TrimEnd('\\')), "CNF-Larp", StringComparison.OrdinalIgnoreCase))
         {
             var parent = Path.GetDirectoryName(folder.TrimEnd('\\'))!;
             var renamed = Path.Combine(parent, "CNF-Larp");
@@ -366,10 +445,10 @@ public partial class MainWindow
             LocBox.Show("Pick a place outside the CNF-Larp folder.", "CNF", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
-        var target = Path.Combine(parent, "CNF-Larp");
+        var target = Path.Combine(parent, CnfActiveFolderName);
         if (Directory.Exists(target) || File.Exists(target))
         {
-            LocBox.Show($"A folder named CNF-Larp already exists in {parent}. Pick another place.", "CNF", MessageBoxButton.OK, MessageBoxImage.Warning);
+            LocBox.Show($"A folder named {CnfActiveFolderName} already exists in {parent}. Pick another place.", "CNF", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
@@ -512,7 +591,7 @@ public partial class MainWindow
             LocBox.Show("Wait until CNF has finished.", "CNF", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
-        CnfSetFolder(CnfDefaultFolder);
+        CnfSetFolder(CnfActiveDefaultFolder);
     }
 
     private void CnfGitHub_Click(object sender, RoutedEventArgs e) =>
@@ -528,7 +607,19 @@ public partial class MainWindow
             var found = CnfIsCommunity ? await CommunityFetchLatestAsync() : await CnfFetchLatestAsync();
             if (!found) { UpdateCnfState(); return; }
         }
-        await CnfInstallAsync(_cnfLatestTag!, _cnfLatestUrl!);
+        // An installed Windows NVIDIA build of Community CNF-Larp takes the small UPDATE zip. A first install, another
+        // build, or a folder that misses the files the update does not carry, takes the FULL zip, and so does an
+        // update that failed. Install old always takes the FULL zip.
+        var tag = _cnfLatestTag!;
+        var fullUrl = _cnfLatestUrl!;
+        if (CnfActive == CnfRunner.Community && _cnfLatestUpdateUrl != null && CommunityCanUpdate(CnfFolderPath))
+        {
+            CnfLog($"Updating to {tag} with the UPDATE zip. The files it does not carry are kept.");
+            if (await CnfInstallAsync(tag, _cnfLatestUpdateUrl)) return;
+            if (_cnfBusy || _cnfRunning) return;
+            CnfLog($"The UPDATE zip could not be installed ({_cnfNote}). Installing the FULL zip instead.");
+        }
+        await CnfInstallAsync(tag, fullUrl);
     }
 
     /// <summary>Install old: lists the releases with a larp.zip and installs the one picked.</summary>
@@ -580,11 +671,12 @@ public partial class MainWindow
 
         var win = NewDialog("Install an older version", 520, 560);
         var stack = new StackPanel();
+        stack.Children.Add(Txt("Only Install \"Update\" if you have a full build!", 13, "#FACC15"));
         foreach (var (tag, url, pre, baseLabel) in list)
         {
-            // The installed mark goes on the installed build of the installed tag only.
+            // The installed mark goes on the installed tag's FULL build for this system only.
             var isInstalled = string.Equals(tag, CnfActiveTag, StringComparison.OrdinalIgnoreCase)
-                              && (baseLabel == tag || baseLabel.EndsWith(CnfLinuxBuild ? " Linux" : " Windows", StringComparison.Ordinal));
+                              && (baseLabel == tag || baseLabel == tag + (CnfLinuxBuild ? " Linux FULL" : " Windows FULL"));
             var label = baseLabel + (pre ? "  (experimental)" : "") + (isInstalled ? "  (installed)" : "");
             var button = new Button
             {
@@ -606,7 +698,6 @@ public partial class MainWindow
         win.ShowDialog();
     }
 
-    /// <summary>Downloads larp.zip, extracts it into the CNF folder, then runs configure.cmd.</summary>
     /// <summary>A large, bold warning window, so the user cannot miss it.</summary>
     private void CnfShowBigWarning(string text)
     {
@@ -633,14 +724,19 @@ public partial class MainWindow
         win.ShowDialog();
     }
 
-    private async Task CnfInstallAsync(string tag, string url)
+    /// <summary>
+    /// Downloads the zip, extracts it into the CNF folder, then runs configure.cmd.
+    /// Returns true once the files and the tag are in place, also when configure.cmd fails after that.
+    /// </summary>
+    private async Task<bool> CnfInstallAsync(string tag, string url)
     {
         if (_cnfBusy || _cnfRunning)
         {
             _cnfNote = $"Install skipped: CNF is busy (busy={_cnfBusy}, running={_cnfRunning}).";
             UpdateCnfState();
-            return;
+            return false;
         }
+        var installed = false;
         var zipPath = Path.Combine(Path.GetTempPath(),
             CnfIsCommunity ? CommunityFileName(url) : "AmericasLauncher-larp.zip");
         var dir = CnfFolderPath;
@@ -681,11 +777,15 @@ public partial class MainWindow
             _configService.Save(_config);
             _cnfLatestTag = tag;
             _cnfNote = null;
+            installed = true;
             CnfLog($"Installed CNF {tag} into {dir}.");
+            QuickSetupCnfConfiguring();
             await CnfConfigureAsync();
+            if (_quickSetupCnf is { } quick) FinishQuickSetupCnf(quick);
         }
         catch (Exception ex)
         {
+            _quickSetupCnf = null;
             _cnfNote = "Install failed: " + ex.Message;
         }
         finally
@@ -694,6 +794,7 @@ public partial class MainWindow
             try { if (File.Exists(zipPath)) File.Delete(zipPath); } catch (IOException) { }
             UpdateCnfState();
         }
+        return installed;
     }
 
     /// <summary>
@@ -826,7 +927,7 @@ public partial class MainWindow
             return;
         }
         // A package unpacked before this launcher wrote game_dir (or by hand) has none: it is the Game Folder.
-        if (CnfIniGameDir(CnfFolderPath) == "" && !string.IsNullOrWhiteSpace(_config.GameFolder) && Directory.Exists(_config.GameFolder))
+        if (string.IsNullOrEmpty(CnfIniGameDir(CnfFolderPath)) && !string.IsNullOrWhiteSpace(_config.GameFolder) && Directory.Exists(_config.GameFolder))
         {
             CnfWriteGameDir(CnfFolderPath, _config.GameFolder);
             CnfLog($"options.ini had no game folder: set to {Proton.WinPath(_config.GameFolder)}");
@@ -838,11 +939,12 @@ public partial class MainWindow
         var autoStopped = false;
         _cnfNote = null;
         UpdateCnfState();
+        DiscordRpcService.SetBuild("CNF");
         CnfLog($"> {script}");
-        // Linux: the run below ends with larp.exe, and its finally rereads settings.ini.
-        if (CnfIsCommunity && !OperatingSystem.IsLinux()) WatchCnfGameExit(CnfFolderPath, watch.Token);
         try
         {
+            if (CnfActive == CnfRunner.Community && CnfTitleFolder() is { } title)
+                LarpCitySettings.SelectLaunchConsole(Path.Combine(title, "menu_style.ini"), script == "series-s.cmd");
             // The script prints "exit N" when the game has closed and then waits at a pause. The pause prompt has no line
             // break, so ProcessRunner does not emit it as a line: the "exit N" line is what stops the cmd window.
             void Line(string line)
@@ -857,10 +959,24 @@ public partial class MainWindow
                     cts.Cancel();
                 }
             }
-            var code = OperatingSystem.IsLinux()
-                ? await CnfRunLinuxAsync(script == "series-s.cmd", Line, cts.Token)
-                : await ProcessRunner.RunInteractiveAsync("cmd.exe", $"/c {script}", CnfFolderPath, Line,
-                    send => { _cnfSend = send; }, cts.Token);
+            int code;
+            if (OperatingSystem.IsLinux())
+            {
+                // The Linux run ends with larp.exe, and its finally rereads settings.ini; no exit watcher is needed.
+                code = await CnfRunLinuxAsync(script == "series-s.cmd", Line, cts.Token);
+            }
+            else
+            {
+                var hdr = CnfActive == CnfRunner.Community ? _config.CommunityHdr : null;
+                var displays = hdr == null ? [] : LarpCityDisplay.Connected();
+                var display = LarpCityDisplay.Select(displays, hdr?.MonitorId);
+                if (CnfIsCommunity)
+                    WatchCnfGameExit(CnfFolderPath, watch.Token, hdr?.MonitorId == display?.Id ? display : null);
+                var hdrActive = displays.Exists(d => d.DefaultOutput && !d.Active) ? false : display?.Active;
+                code = await ProcessRunner.RunInteractiveAsync("cmd.exe", $@"/d /c .\{script}", CnfFolderPath, Line,
+                    send => { _cnfSend = send; }, cts.Token,
+                    environment: hdr?.Environment(hdrActive, display?.WhiteNits, display?.PeakNits));
+            }
             CnfLog(autoStopped ? $"{script} closed: the game has exited, so the window was stopped." : $"{script} finished with code {code}.");
         }
         catch (OperationCanceledException)
@@ -879,6 +995,7 @@ public partial class MainWindow
             cts.Dispose();
             _cnfRunning = false;
             UpdateCnfState();
+            DiscordRpcService.ClearBuild();
             LoadCnfSettings();   // the game may have changed settings.ini: show what it holds now
         }
     }
@@ -945,6 +1062,54 @@ public partial class MainWindow
 
     private static readonly string[] CnfResolutions = ["3840x2160", "2560x1440", "1920x1080", "1664x936", "1280x720"];
 
+    /// <summary>
+    /// The keys of the runner's options.ini and their defaults, as its bin\launch.ps1 reads them. A key that
+    /// file leaves out keeps its default; a key this launcher does not know is passed over, not an error,
+    /// so a newer runner's options.ini still starts.
+    /// </summary>
+    private static Dictionary<string, string> CnfOptions() => new()
+    {
+        ["game_dir"] = "", ["resolution"] = "default", ["licenses"] = "all",
+        ["frame_rate"] = "default", ["stream_budget"] = "default", ["wave_lanes"] = "default",
+        ["darner_mouse"] = "default", ["fsr_fg_version"] = "default", ["gpu_debug"] = "on",
+        ["mesh_counts"] = "default", ["heap_first_lane"] = "default", ["audio_gain"] = "default",
+        ["audio_reverb"] = "on", ["byte_views"] = "default", ["shader_replace"] = "on",
+        ["pipeline_wait"] = "full", ["cpu_cores"] = "fast", ["compile_threads"] = "default",
+        ["leave_out"] = "none", ["fg_hudless"] = "off", ["heap_nonuniform"] = "default",
+        ["no_live_quads"] = "default", ["amd_leave_out"] = "default", ["defer_discards"] = "off",
+        ["pipeline_hold"] = "all", ["fg_proxy"] = "off", ["antilag2"] = "menu", ["xess_fg"] = "2",
+        ["game_taa"] = "auto"
+    };
+
+    /// <summary>launch.ps1's checks for its options: the pattern a value must match and what is allowed, for the message.</summary>
+    private static readonly (string Key, string Pattern, string Allowed)[] CnfOptionChecks =
+    [
+        ("wave_lanes", "^(default|32|64)$", "default, 32 or 64"),
+        ("darner_mouse", "^(default|off|on)$", "default, off or on"),
+        ("fsr_fg_version", @"^(default|3\.1|4\.0)$", "default, 3.1 or 4.0"),
+        ("gpu_debug", "^(off|on)$", "off or on"),
+        ("pipeline_wait", "^(full|[1-9][0-9]?)$", "full or a number of milliseconds (as 8)"),
+        ("cpu_cores", "^(fast|free|title)$", "fast, free or title"),
+        ("compile_threads", "^(default|low|medium|high|max|[1-9]|[12][0-9]|3[0-2])$", "default, max or a number from 1 to 32"),
+        ("leave_out", "^(none|[0-9a-f]{16}(,[0-9a-f]{16})*)$", "none or shader hashes of 16 hex digits separated by commas"),
+        ("fg_hudless", "^(off|on)$", "off or on"),
+        ("heap_nonuniform", "^(default|off|on|(default,)?[0-9a-f]{16}(,[0-9a-f]{16})*)$", "default, on, off or shader hashes of 16 hex digits"),
+        ("no_live_quads", "^(default|off|all|[0-9a-f]{16}(,[0-9a-f]{16})*)$", "default, off, all or shader hashes of 16 hex digits"),
+        ("amd_leave_out", "^(default|off|on|((default|on),)?[0-9a-f]{16}(,[0-9a-f]{16})*)$", "default, off, on or shader hashes of 16 hex digits"),
+        ("pipeline_hold", "^(all|drawn)$", "all or drawn"),
+        ("fg_proxy", "^(off|on)$", "off or on"),
+        ("game_taa", "^(auto|keep)$", "auto or keep"),
+        ("xess_fg", "^(off|2|3|4)$", "off, 2, 3 or 4"),
+        ("antilag2", "^(menu|off|on)$", "menu, off or on"),
+        ("defer_discards", "^(off|on)$", "off or on"),
+        ("mesh_counts", "^(default|exact)$", "default or exact"),
+        ("heap_first_lane", "^(default|on|off)$", "default, on or off"),
+        ("audio_gain", @"^(default|[0-4](\.[0-9]+)?)$", "default or a number from 0 to 4 (as 0.5)"),
+        ("audio_reverb", "^(on|off)$", "on or off"),
+        ("byte_views", "^(default|off)$", "default or off"),
+        ("shader_replace", "^(on|off)$", "on or off")
+    ];
+
     /// <summary>A path as written in CNF's files (Z:\..., another drive of the prefix, or a Linux path) as a Linux path.</summary>
     private static string CnfUnixPath(string p)
     {
@@ -971,13 +1136,11 @@ public partial class MainWindow
         var bin = Path.Combine(here, "bin");
         var ini = Path.Combine(here, "options.ini");
 
-        // options.ini: `key = value` lines, `;` or `#` starts a comment. A key left out has the value below.
+        // options.ini: `key = value` lines, `;` or `#` starts a comment. A key left out has its default.
         // Original CNF's scheme (bin\options.ps1) also has the output size, add-ons and bindings.ini; Larpcity's and Larp-AMD's have not.
         var original = File.Exists(Path.Combine(bin, "options.ps1"));
-        var opt = new Dictionary<string, string>
-        {
-            ["game_dir"] = "", ["frame_rate"] = "60", ["resolution"] = "default", ["stream_budget"] = "default", ["licenses"] = "all"
-        };
+        var opt = CnfOptions();
+        var unknown = new List<string>();
         if (File.Exists(ini))
             foreach (var raw in File.ReadLines(ini))
             {
@@ -985,14 +1148,21 @@ public partial class MainWindow
                 if (t.Length == 0 || t[0] is ';' or '#') continue;
                 var kv = t.Split('=', 2);
                 var k = kv[0].Trim().ToLowerInvariant();
-                if (kv.Length < 2 || !opt.ContainsKey(k)) throw new InvalidOperationException($"{ini}: not an option: {raw}");
+                if (kv.Length < 2) throw new InvalidOperationException($"{ini}: not an option: {raw}");
+                // A newer runner may add keys this launcher does not set: the runner reads its own options.ini.
+                if (!opt.ContainsKey(k)) { unknown.Add(raw.Trim()); continue; }
                 // The folder is the rest of its line as written (it may hold a ; or #); any other value ends at a comment.
                 opt[k] = k == "game_dir"
                     ? kv[1].Trim().Trim('"')
                     : System.Text.RegularExpressions.Regex.Replace(kv[1], "[;#].*$", "").Trim().ToLowerInvariant();
             }
-        if (opt["frame_rate"] is not ("30" or "40" or "60"))
-            throw new InvalidOperationException($"{ini}: frame_rate is 30, 40 or 60, not {opt["frame_rate"]}");
+        if (unknown.Count > 0)
+            line($"options.ini: passed over {unknown.Count} option(s) this launcher does not set: {string.Join(", ", unknown)}");
+        foreach (var (key, pattern, allowed) in CnfOptionChecks)
+            if (!System.Text.RegularExpressions.Regex.IsMatch(opt[key], pattern))
+                throw new InvalidOperationException($"{ini}: {key} is {allowed}, not {opt[key]}");
+        if (opt["frame_rate"] is not ("default" or "30" or "40" or "60"))
+            throw new InvalidOperationException($"{ini}: frame_rate is default, 30, 40 or 60, not {opt["frame_rate"]}");
         if (opt["resolution"] != "default" && !CnfResolutions.Contains(opt["resolution"]))
             throw new InvalidOperationException($"{ini}: resolution is default or one of {string.Join(", ", CnfResolutions)}, not {opt["resolution"]}");
         if (!System.Text.RegularExpressions.Regex.IsMatch(opt["stream_budget"], "^(default|[1-9][0-9]{0,6})$"))
@@ -1022,7 +1192,7 @@ public partial class MainWindow
             if (e.Key is string name && name.StartsWith("LARP_", StringComparison.Ordinal)) env[name] = null;
         env["LARP_CACHE_DIR"] = Proton.WinPath(Path.Combine(here, "cache"));
         env["LARP_DATA_DIR"] = Proton.WinPath(Path.Combine(here, "data"));
-        env["LARP_FRAME_RATE"] = opt["frame_rate"];
+        if (opt["frame_rate"] != "default") env["LARP_FRAME_RATE"] = opt["frame_rate"];
         if (original && opt["resolution"] != "default") env["LARP_RESOLUTION"] = opt["resolution"];
         env["LARP_DLSS_PATH"] = Proton.WinPath(Path.Combine(bin, "dlss"));
         env["LARP_FSR_PATH"] = Proton.WinPath(Path.Combine(bin, "fsr"));
@@ -1030,6 +1200,33 @@ public partial class MainWindow
         // Mouse and keyboard as a pad while bindings.ini sits beside options.ini.
         var bindings = Path.Combine(here, "bindings.ini");
         if (original && File.Exists(bindings)) env["LARP_MNK_BINDINGS"] = Proton.WinPath(bindings);
+        // The rest of launch.ps1's option table (xess_fg needs Intel's SDK download, so it is not applied yet).
+        if (opt["wave_lanes"] != "default") env["LARP_HOST_MAX_WAVE"] = opt["wave_lanes"];
+        if (opt["darner_mouse"] == "on") env["LARP_MNK"] = "1";
+        if (opt["fsr_fg_version"] != "default") env["LARP_FSR_FG_VERSION"] = opt["fsr_fg_version"];
+        if (opt["gpu_debug"] == "on") env["LARP_D3D12_DRED"] = "1";
+        if (opt["pipeline_wait"] != "full") env["LARP_PIPELINE_WAIT_MS"] = opt["pipeline_wait"];
+        if (opt["cpu_cores"] != "fast") env["LARP_CORES"] = opt["cpu_cores"];
+        if (opt["compile_threads"] != "default") env["LARP_PRELOAD_THREADS"] = opt["compile_threads"];
+        if (opt["leave_out"] != "none") env["LARP_LEAVE_OUT"] = opt["leave_out"];
+        if (opt["fg_hudless"] == "off") env["LARP_FG_HUDLESS"] = "0";
+        if (opt["heap_nonuniform"] != "default") env["LARP_HEAP_NONUNIFORM"] = opt["heap_nonuniform"];
+        if (opt["mesh_counts"] == "exact") env["LARP_MESH_COUNTS"] = "exact";
+        if (opt["no_live_quads"] == "off") env["LARP_NO_LIVE_QUADS"] = "0";
+        else if (opt["no_live_quads"] != "default") env["LARP_NO_LIVE_QUADS"] = opt["no_live_quads"];
+        if (opt["amd_leave_out"] != "default") env["LARP_AMD_LEAVE_OUT"] = opt["amd_leave_out"];
+        if (opt["defer_discards"] == "on") env["LARP_DEFER_DISCARDS"] = "1";
+        if (opt["pipeline_hold"] == "drawn") env["LARP_PIPELINE_HOLD"] = "drawn";
+        if (opt["fg_proxy"] == "on") env["LARP_FSR_FG_PROXY"] = "1";
+        if (opt["game_taa"] == "keep") env["LARP_KEEP_GAME_TAA"] = "1";
+        if (opt["antilag2"] == "on") env["LARP_ANTILAG2"] = "1";
+        if (opt["antilag2"] == "off") env["LARP_ANTILAG2"] = "0";
+        if (opt["heap_first_lane"] == "on") env["LARP_HEAP_FIRST_LANE"] = "1";
+        if (opt["heap_first_lane"] == "off") env["LARP_HEAP_FIRST_LANE"] = "0";
+        if (opt["audio_gain"] != "default") env["LARP_DSP_GAIN"] = opt["audio_gain"];
+        if (opt["audio_reverb"] == "off") env["LARP_DSP_CONVOLVE"] = "0";
+        if (opt["byte_views"] == "off") env["LARP_BYTE_VIEWS"] = "0";
+        if (opt["shader_replace"] == "off") env["LARP_SHADER_REPLACE"] = "0";
         // The fixed switches of the package's launch.ps1 ($env:LARP_TRAINER = '1' and the like).
         var ps1 = Path.Combine(bin, "launch.ps1");
         if (File.Exists(ps1))
@@ -1045,8 +1242,8 @@ public partial class MainWindow
         if (opt["stream_budget"] != "default") args += $" --stream-budget {opt["stream_budget"]}";
         args += " -- -skipToIIS";
         line($"game: {Proton.WinPath(title)}, as an Xbox Series {(seriesS ? "S" : "X")}");
-        line(original ? $"options.ini: {opt["frame_rate"]} frames a second, output size {opt["resolution"]}, stream budget {opt["stream_budget"]}, add-ons owned: {(owned.Count > 0 ? string.Join(", ", owned) : "none")}"
-            : $"options.ini: {opt["frame_rate"]} frames a second, stream budget {opt["stream_budget"]}");
+        line(original ? $"options.ini: frame rate {opt["frame_rate"]}, output size {opt["resolution"]}, stream budget {opt["stream_budget"]}, add-ons owned: {(owned.Count > 0 ? string.Join(", ", owned) : "none")}"
+            : $"options.ini: frame rate {opt["frame_rate"]}, stream budget {opt["stream_budget"]}");
         var absent = CnfLibraries.Missing(bin);
         if (absent.Count > 0) line($"not in bin\\: {string.Join(", ", absent)} (the game runs without)");
         line($"log:  {log}");

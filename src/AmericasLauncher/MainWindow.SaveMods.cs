@@ -35,13 +35,23 @@ public partial class MainWindow
         try
         {
             if (!Directory.Exists(data)) return null;
+            // A new empty saves folder (a new title ID, a second profile) must not hide an older
+            // folder that still holds the saves: a folder with files wins over an empty one.
             return Directory.EnumerateDirectories(data)
                 .Select(d => Path.Combine(d, "saves"))
                 .Where(Directory.Exists)
-                .OrderByDescending(Directory.GetLastWriteTimeUtc)
+                .OrderByDescending(HasFiles)
+                .ThenByDescending(Directory.GetLastWriteTimeUtc)
                 .FirstOrDefault();
         }
         catch { return null; }
+    }
+
+    /// <summary>True when the folder has something in it. A folder that cannot be read counts as empty.</summary>
+    private static bool HasFiles(string folder)
+    {
+        try { return Directory.EnumerateFileSystemEntries(folder).Any(); }
+        catch { return false; }
     }
 
     private static string? FindSavesFolder()
@@ -109,6 +119,7 @@ public partial class MainWindow
     {
         if (ModsPathBox == null) return;
         RefreshWorldSmithPanel();
+        RefreshMfgPanel();
         _modsFolder = Path.Combine(VictoryHome(), "mods");
         try { Directory.CreateDirectory(_modsFolder); }
         catch (Exception)
@@ -166,7 +177,7 @@ public partial class MainWindow
     private void ModsCommunityRefresh_Click(object sender, RoutedEventArgs e) => RefreshCnfModsBoxes();
 
     private void ModsCommunityClear_Click(object sender, RoutedEventArgs e) =>
-        ClearModsFolder(CnfCommunityModsPath, "Larpcity (Community)", () => _config.WorldSmithInstalled.Remove(WorldSmithKeyCommunity));
+        ClearModsFolder(CnfCommunityModsPath, "Larpcity (Community)", () => { _config.WorldSmithInstalled.Remove(WorldSmithKeyCommunity); _config.MfgUnlockerInstalled.Remove(WorldSmithKeyCommunity); });
 
     private void ModsAmdOpen_Click(object sender, RoutedEventArgs e)
     {
@@ -177,15 +188,15 @@ public partial class MainWindow
     private void ModsAmdRefresh_Click(object sender, RoutedEventArgs e) => RefreshCnfModsBoxes();
 
     private void ModsAmdClear_Click(object sender, RoutedEventArgs e) =>
-        ClearModsFolder(CnfAmdModsPath, "Larp-AMD", () => _config.WorldSmithInstalled.Remove(WorldSmithKeyAmd));
+        ClearModsFolder(CnfAmdModsPath, "Larp-AMD", () => { _config.WorldSmithInstalled.Remove(WorldSmithKeyAmd); _config.MfgUnlockerInstalled.Remove(WorldSmithKeyAmd); });
 
     private void ModsRefresh_Click(object sender, RoutedEventArgs e) => RefreshModsPage();
 
     private void ModsClear_Click(object sender, RoutedEventArgs e) =>
-        ClearModsFolder(_modsFolder, "Darner", () => _config.WorldSmithInstalled.Remove(WorldSmithKeyDarner));
+        ClearModsFolder(_modsFolder, "Darner", () => { _config.WorldSmithInstalled.Remove(WorldSmithKeyDarner); _config.MfgUnlockerInstalled.Remove(WorldSmithKeyDarner); });
 
     private void ModsVicClear_Click(object sender, RoutedEventArgs e) =>
-        ClearModsFolder(_vicModsFolder, "VIctory Based Runners", () => _config.WorldSmithInstalled.Remove(WorldSmithKeyVictory));
+        ClearModsFolder(_vicModsFolder, "VIctory Based Runners", () => { _config.WorldSmithInstalled.Remove(WorldSmithKeyVictory); _config.MfgUnlockerInstalled.Remove(WorldSmithKeyVictory); });
 
     /// <summary>Deletes everything inside one runner's mods folder (the folder itself stays).</summary>
     private void ClearModsFolder(string? folder, string runner, Action? alsoForget)
